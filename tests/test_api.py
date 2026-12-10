@@ -90,3 +90,11 @@ def test_ingest_endpoint(client, collection):
     # A collection can't change its chunker.
     conflict = client.post("/ingest", json={"collection": collection, "chunker": "fixed"})
     assert conflict.status_code == 409
+
+
+def test_a_collection_built_by_another_embedder_is_refused(client, collection, conn):
+    client.post("/documents", json={**DOC, "collection": collection})
+    conn.execute("UPDATE collections SET embedder = 'hashing-v1-512' WHERE name = %s", (collection,))
+    for path, body in [("/search", {"query": "coffee"}), ("/answer", {"question": "coffee?"})]:
+        resp = client.post(path, json={**body, "collection": collection})
+        assert resp.status_code == 409 and "--recreate" in resp.json()["detail"], path

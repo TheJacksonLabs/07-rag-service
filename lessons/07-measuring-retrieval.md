@@ -210,7 +210,11 @@ not markdown(max_tokens=300) / hashing-v2-512; use another collection name, or d
 ```
 
 Rebuild with `python -m ragservice.ingest --recreate`. The eval command
-rebuilds its own collections automatically. In production, you'd build
+rebuilds its own collections automatically. Searching is guarded too:
+`POST /search` and `POST /answer` answer **409** for a collection built by
+a different embedder than the one the service runs (`check_embedder` in
+`ingest.py`), instead of comparing vectors from two different spaces and
+returning confident nonsense. In production, you'd build
 the new collection next to the old one, evaluate it, then switch reads
 over, the same expand-and-contract pattern as a schema migration.
 

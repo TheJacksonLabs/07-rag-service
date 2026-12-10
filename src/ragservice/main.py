@@ -122,6 +122,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/search", response_model=SearchResponse)
     def search(body: SearchRequest, conn: Conn, request: Request):
+        _check_embedder(conn, body.collection, request.app.state.embedder)
         config = SearchConfig(mode=body.mode, k=body.k, rerank=body.rerank)
         results = run_search(
             conn, request.app.state.embedder, body.query, config, body.collection, request.app.state.reranker
@@ -131,6 +132,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/answer", response_model=AnswerResponse)
     def answer(body: AnswerRequest, conn: Conn, request: Request):
         state = request.app.state
+        _check_embedder(conn, body.collection, state.embedder)
         config = SearchConfig(mode=body.mode, k=body.k, rerank=body.rerank)
         version = caching.collection_version(conn, body.collection)
         # Everything besides the question that decides the answer. Part of
@@ -190,6 +192,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {**asdict(report), "remaining_usd": report.remaining_usd}
 
     return app
+
+
+def _check_embedder(conn, collection: str, embedder) -> None:
+    try:
+        ingest_lib.check_embedder(conn, collection, embedder)
+    except ingest_lib.IngestError as e:
+        raise HTTPException(409, str(e)) from e
 
 
 def _answer_response(a) -> dict:

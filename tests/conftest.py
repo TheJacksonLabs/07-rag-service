@@ -77,6 +77,14 @@ def database_url() -> str:
     from ragservice.migrate import migrate
 
     recreate_database(TEST_DATABASE_URL)
+    # HNSW is approximate, and whether the planner uses it depends on table
+    # statistics that change while the tests insert and delete rows. With
+    # ef_search far above the number of chunks, the index (when used)
+    # returns exactly what a full scan would, so results never depend on
+    # which plan was chosen.
+    name = conninfo_to_dict(TEST_DATABASE_URL)["dbname"]
+    with psycopg.connect(make_conninfo(TEST_DATABASE_URL, dbname="postgres"), autocommit=True) as c:
+        c.execute(f'ALTER DATABASE "{name}" SET hnsw.ef_search = 1000')
     migrate(TEST_DATABASE_URL)
     return TEST_DATABASE_URL
 

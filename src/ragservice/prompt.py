@@ -6,6 +6,8 @@ Sources are wrapped in tags with a number, so the model can cite them as
 [1], [2], and so the service can map those numbers back to documents.
 """
 
+from html import escape
+
 REFUSAL = "I don't know based on the provided documents."
 
 SYSTEM_PROMPT = f"""You answer questions from employees of Larkspur, a payments company, using \
@@ -20,7 +22,9 @@ Rules:
 
 
 def render_source(n: int, title: str, source: str, text: str) -> str:
-    return f'<source id="{n}" title="{title}" path="{source}">\n{text.strip()}\n</source>'
+    # Attribute values are escaped: a title containing a quote must not be
+    # able to end the attribute (or the tag) early.
+    return f'<source id="{n}" title="{escape(title)}" path="{escape(source)}">\n{text.strip()}\n</source>'
 
 
 def render_user_message(question: str, rendered_sources: list[str]) -> str:

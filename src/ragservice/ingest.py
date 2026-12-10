@@ -70,6 +70,19 @@ def ensure_collection(conn: psycopg.Connection, name: str, chunker: str, embedde
         )
 
 
+def check_embedder(conn: psycopg.Connection, collection: str, embedder: Embedder) -> None:
+    """Refuse to search a collection with a different embedder than the one
+    that built it: the query vector and the stored vectors would live in
+    different spaces, and the results would be quietly meaningless (lesson
+    07: changing the embedder means rebuilding the collection)."""
+    row = conn.execute("SELECT embedder FROM collections WHERE name = %s", (collection,)).fetchone()
+    if row and row["embedder"] != embedder.name:
+        raise IngestError(
+            f"collection {collection!r} was built with {row['embedder']}, but the service embeds with "
+            f"{embedder.name}; rebuild it (python -m ragservice.ingest --collection {collection} --recreate)"
+        )
+
+
 def content_hash(doc: Document, chunker: str, embedder: str) -> str:
     payload = json.dumps([doc.title, doc.text, doc.metadata, chunker, embedder], sort_keys=True)
     return hashlib.sha256(payload.encode()).hexdigest()
