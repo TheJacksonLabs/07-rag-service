@@ -29,6 +29,11 @@ def test_consecutive_chunks_share_the_overlap():
     ]
 
 
+def test_an_overlap_of_two_sentences():
+    chunks = sentence_chunks(DOC, max_tokens=41, overlap_sentences=2)  # four sentences fit
+    assert [c.text for c in chunks] == [" ".join(S[0:4]), " ".join(S[2:6]), " ".join(S[4:8])]
+
+
 def test_chunk_fields():
     chunks = sentence_chunks(DOC, max_tokens=25, overlap_sentences=0)
     assert [c.ordinal for c in chunks] == [0, 1, 2, 3]

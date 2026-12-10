@@ -104,6 +104,18 @@ def test_worst_case_fits_the_cap(client):
     assert input_cost + max_output_cost <= CAP
 
 
+def test_the_cap_drops_only_the_lowest_ranked_sources_it_must(client):
+    q = "What is the weekly allowance for the primary on-call engineer?"
+    free = client.post("/answer", json={"question": q, "cache": False}).json()
+    worst = free["usage"]["input_tokens"] * 4 / 1_000_000 + 512 * 20 / 1_000_000
+    # The full context fits: nothing is dropped.
+    fits = client.post("/answer", json={"question": q, "max_cost_usd": worst + 1e-9, "cache": False}).json()
+    assert fits["sources"] == free["sources"]
+    # A hair less: the lowest-ranked source goes, and only that one.
+    tight = client.post("/answer", json={"question": q, "max_cost_usd": worst - 1e-7, "cache": False}).json()
+    assert tight["sources"] == free["sources"][:-1]
+
+
 def test_a_cap_too_small_for_any_answer_is_402(client):
     resp = client.post("/answer", json={"question": "How long are idempotency keys remembered?", "max_cost_usd": 0.005})
     assert resp.status_code == 402

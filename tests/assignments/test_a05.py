@@ -83,5 +83,10 @@ def test_api(client):
     resp = client.post("/search", json=body)
     assert resp.status_code == 200, resp.text
     assert len(resp.json()["results"]) == 5
+    # The API really uses them: all the weight on vectors gives vector search's order.
+    q = "what is the meal limit when travelling"
+    linear = client.post("/search", json={"query": q, "fusion": "linear", "vector_weight": 1.0}).json()
+    vector = client.post("/search", json={"query": q, "mode": "vector"}).json()
+    assert [x["chunk_id"] for x in linear["results"]] == [x["chunk_id"] for x in vector["results"]]
     for bad in [{"fusion": "average"}, {"vector_weight": 1.5}, {"vector_weight": -0.1}]:
         assert client.post("/search", json={"query": "x", **bad}).status_code == 422, bad

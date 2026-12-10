@@ -47,6 +47,15 @@ def test_exact_formula():
     assert mmr(q, c, k=2, lambda_=0.7) == [0, expected]
 
 
+def test_redundancy_is_the_max_over_everything_picked():
+    # By the third pick, two results are picked. Redundancy is the highest
+    # similarity to any of them: not the sum, not the mean (with those,
+    # this would pick 2 instead of 0).
+    q = unit(1, 0, 0)
+    c = np.stack([unit(-0.7, 0.6, 0.4), unit(0.6, -0.6, 0.6), unit(-0.5, -0.7, 0.6), unit(0.7, 0.7, -0.1)])
+    assert mmr(q, c, k=3, lambda_=0.5) == [3, 1, 0]
+
+
 def test_k_larger_than_candidates_returns_all_once():
     picked = mmr(QUERY, CANDIDATES, k=10, lambda_=0.5)
     assert sorted(picked) == [0, 1, 2, 3]
