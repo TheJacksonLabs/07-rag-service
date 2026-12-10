@@ -122,7 +122,11 @@ class LLMReranker:
         reply = self.llm.complete(
             "You rank search results.",
             [Message("user", RERANK_PROMPT.format(question=query, passages=passages))],
-            max_tokens=200,
+            # The reply is a short list of numbers, but on current Claude
+            # models max_tokens also covers thinking: too tight a cap leaves
+            # an empty reply, and the ranking silently falls back to the
+            # original order.
+            max_tokens=1024,
         )
         order: list[int] = []
         for m in re.findall(r"\d+", reply.text):
