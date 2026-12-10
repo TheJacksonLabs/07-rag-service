@@ -30,6 +30,15 @@ class Settings:
     embedding_dim: int = 512
     # Used when a search asks for rerank: "lexical" (offline) or "llm".
     reranker: str = "lexical"
+    # Cost control (lesson 09).
+    daily_budget_usd: float = 5.0
+    answer_max_tokens: int = 512
+    answer_cache_ttl_seconds: int = 24 * 3600
+    # None: the semantic cache is off. A number (e.g. 0.95): reuse the
+    # answer to a cached question at least this similar.
+    semantic_cache_threshold: float | None = None
+    # None: cache embeddings only for remote embedders, where it pays.
+    embedding_cache: bool | None = None
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -43,4 +52,10 @@ class Settings:
             llm_effort=os.environ.get("RAG_LLM_EFFORT", "low"),
             embedder=os.environ.get("RAG_EMBEDDER", "hashing"),
             reranker=os.environ.get("RAG_RERANKER", "lexical"),
+            daily_budget_usd=float(os.environ.get("RAG_DAILY_BUDGET_USD", 5.0)),
+            semantic_cache_threshold=_optional_float(os.environ.get("RAG_SEMANTIC_CACHE_THRESHOLD")),
         )
+
+
+def _optional_float(value: str | None) -> float | None:
+    return float(value) if value else None

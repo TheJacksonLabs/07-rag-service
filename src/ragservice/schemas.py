@@ -79,6 +79,8 @@ class AnswerRequest(Strict):
     rerank: bool = True
     # Room for retrieved text in the prompt. The main cost lever (lesson 01).
     max_context_tokens: int = Field(default=1500, ge=100, le=20_000)
+    # false: always compute a fresh answer (and don't store it).
+    cache: bool = True
 
 
 class CitationOut(BaseModel):
@@ -104,3 +106,16 @@ class AnswerResponse(BaseModel):
     usage: UsageOut
     cost_usd: float
     stop_reason: str
+    cached: Literal["exact", "semantic"] | None = None
+
+
+class UsageResponse(BaseModel):
+    llm_calls: int
+    input_tokens: int
+    output_tokens: int
+    cost_usd: float
+    answers: int
+    exact_cache_hits: int
+    semantic_cache_hits: int
+    daily_budget_usd: float
+    remaining_usd: float

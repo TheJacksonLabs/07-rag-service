@@ -125,12 +125,38 @@ def settings(corpus_db: str):
     return Settings(database_url=corpus_db, llm_provider="fake")
 
 
+def clear_caches_and_ledger(database_url: str) -> None:
+    """Answers cached by one test must not be served to the next, and the
+    budget must not count other tests' spending (lesson 09)."""
+    with psycopg.connect(database_url, autocommit=True) as c:
+        exists = c.execute("SELECT to_regclass('answer_cache') IS NOT NULL").fetchone()[0]
+        if exists:
+            c.execute("TRUNCATE answer_cache, answer_log, llm_calls, embedding_cache")
+
+
 @pytest.fixture
-def client(settings):
-    """The app, in-process, on the test database with the corpus loaded."""
+def make_client(settings):
+    """Build a client with some settings changed: make_client(daily_budget_usd=0)."""
+    from dataclasses import replace
+
     from fastapi.testclient import TestClient
 
     from ragservice.main import create_app
 
-    with TestClient(create_app(settings)) as c:
-        yield c
+    clients = []
+
+    def make(**changes):
+        clear_caches_and_ledger(settings.database_url)
+        c = TestClient(create_app(replace(settings, **changes)))
+        clients.append(c.__enter__())
+        return c
+
+    yield make
+    for c in clients:
+        c.__exit__(None, None, None)
+
+
+@pytest.fixture
+def client(make_client):
+    """The app, in-process, on the test database with the corpus loaded."""
+    return make_client()

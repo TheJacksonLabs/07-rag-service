@@ -6,18 +6,22 @@ create_app() builds the app from Settings, so tests can build their own
 with a test database and the fake LLM.
 """
 
+import json
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 
 from fastapi import FastAPI, HTTPException, Request
 
+from ragservice import caching
 from ragservice import ingest as ingest_lib
+from ragservice.caching import CachedEmbedder
 from ragservice.config import Settings
+from ragservice.costs import BudgetExceeded, check_budget, log_answer, record_call, usage_today
 from ragservice.answer import answer_question
 from ragservice.corpus import Document, load_corpus
 from ragservice.db import Conn, create_pool
 from ragservice.embeddings import make_embedder
-from ragservice.llm import make_llm
+from ragservice.llm import RecordingLLM, make_llm
 from ragservice.schemas import (
     AnswerRequest,
     AnswerResponse,
@@ -29,6 +33,7 @@ from ragservice.schemas import (
     SearchHit,
     SearchRequest,
     SearchResponse,
+    UsageResponse,
 )
 from ragservice.rerank import make_reranker
 from ragservice.search import SearchConfig, search as run_search
@@ -42,9 +47,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Built once at startup and shared by every request: the pool, the
         # embedder and the LLM provider.
         app.state.settings = settings
-        app.state.pool = create_pool(settings.database_url)
-        app.state.embedder = make_embedder(settings)
-        app.state.llm = make_llm(settings)
+        app.state.pool = pool = create_pool(settings.database_url)
+        embedder = make_embedder(settings)
+        use_cache = settings.embedding_cache
+        if use_cache is None:  # by default only for remote embedders, where it pays
+            use_cache = settings.embedder != "hashing"
+        app.state.embedder = CachedEmbedder(embedder, pool) if use_cache else embedder
+
+        def record(completion):
+            # Its own connection and transaction: money spent is recorded
+            # even if the request that spent it fails afterwards.
+            with pool.connection() as c:
+                record_call(c, "llm", completion)
+
+        app.state.llm = RecordingLLM(make_llm(settings), record)
         app.state.reranker = make_reranker(settings.reranker, app.state.llm)
         try:
             yield
@@ -116,11 +132,62 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def answer(body: AnswerRequest, conn: Conn, request: Request):
         state = request.app.state
         config = SearchConfig(mode=body.mode, k=body.k, rerank=body.rerank)
-        a = answer_question(
-            conn, state.embedder, state.llm, body.question, config, body.collection, state.reranker,
-            body.max_context_tokens,
-        )
-        return _answer_response(a)
+        version = caching.collection_version(conn, body.collection)
+        # Everything besides the question that decides the answer. Part of
+        # the cache key, so changing any of it can't serve a stale answer.
+        answer_settings = {
+            "mode": body.mode, "k": body.k, "rerank": body.rerank,
+            "max_context_tokens": body.max_context_tokens, "model": state.llm.model,
+            "max_tokens": settings.answer_max_tokens,
+        }
+        settings_key = json.dumps(answer_settings, sort_keys=True)
+        key = caching.answer_key(body.collection, version or 0, body.question, answer_settings)
+        question_vector = None
+
+        if body.cache and version is not None:
+            hit = caching.get_exact(conn, key, settings.answer_cache_ttl_seconds)
+            cached = "exact" if hit else None
+            if hit is None and settings.semantic_cache_threshold is not None:
+                question_vector = state.embedder.embed([body.question], kind="query")[0]
+                hit = caching.get_semantic(
+                    conn, body.collection, version, settings_key, question_vector,
+                    settings.semantic_cache_threshold, settings.answer_cache_ttl_seconds,
+                )
+                cached = "semantic" if hit else None
+            if hit is not None:
+                log_answer(conn, body.collection, body.question, cached, hit["refused"], 0.0)
+                # A cached answer costs nothing now; its original usage is
+                # kept for reference, but cost_usd reports this request.
+                return {**hit, "cost_usd": 0.0, "cached": cached}
+
+        def budget_guard(prompt, max_tokens):
+            input_tokens = state.llm.count_tokens(prompt.system, prompt.messages)
+            check_budget(conn, state.llm.model, input_tokens, max_tokens, settings.daily_budget_usd)
+
+        try:
+            a = answer_question(
+                conn, state.embedder, state.llm, body.question, config, body.collection, state.reranker,
+                body.max_context_tokens, settings.answer_max_tokens, before_llm=budget_guard,
+            )
+        except BudgetExceeded as e:
+            raise HTTPException(429, str(e)) from e
+        response = _answer_response(a)
+        log_answer(conn, body.collection, body.question, None, a.refused, a.cost_usd)
+        # Only complete answers are cached: a truncated one (max_tokens)
+        # would be served truncated forever.
+        if body.cache and version is not None and a.stop_reason == "end_turn":
+            if question_vector is None:
+                question_vector = state.embedder.embed([body.question], kind="query")[0]
+            caching.put(
+                conn, key, body.collection, version, body.question, question_vector,
+                {**response, "_settings": settings_key}, [s.source for s in a.sources], a.refused,
+            )
+        return response
+
+    @app.get("/usage", response_model=UsageResponse)
+    def usage(conn: Conn):
+        report = usage_today(conn, settings.daily_budget_usd)
+        return {**asdict(report), "remaining_usd": report.remaining_usd}
 
     return app
 

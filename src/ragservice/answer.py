@@ -7,6 +7,7 @@ citations.
 """
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import psycopg
@@ -120,12 +121,18 @@ def answer_question(
     reranker: Reranker | None = None,
     max_context_tokens: int = 1500,
     max_tokens: int = 1024,
+    before_llm: Callable[[Prompt, int], None] | None = None,
 ) -> Answer:
+    """`before_llm(prompt, max_tokens)` runs just before the LLM call, when
+    the cost of the call can be estimated: the place for a budget check
+    (lesson 09). It may raise to stop the call."""
     results = search(conn, embedder, question, config, collection, reranker)
     prompt = build_prompt(question, results, max_context_tokens)
     if not prompt.sources:
         # Nothing to answer from: refuse without paying for an LLM call.
         return Answer(question, REFUSAL, True, (), (), (), llm.model, Usage(0, 0), 0.0, "end_turn")
+    if before_llm is not None:
+        before_llm(prompt, max_tokens)
     completion = llm.complete(prompt.system, prompt.messages, max_tokens)
     refused = completion.stop_reason == "refusal" or is_refusal(completion.text)
     citations, invalid = ((), ()) if refused else parse_citations(completion.text, prompt.sources)
