@@ -25,16 +25,24 @@ from collections import Counter
 from collections.abc import Iterator
 
 from ragservice import text as textlib
+from ragservice.embeddings.synonyms import CONCEPTS
 from ragservice.llm.base import Completion, Message, TextDelta, Usage
 from ragservice.llm.tokens import CHARS_PER_TOKEN, estimate_request_tokens, estimate_tokens
 from ragservice.prompt import REFUSAL
 
-SOURCE = re.compile(r'<source id="(\d+)"[^>]*>\n(.*?)\n</source>', re.DOTALL)
+SOURCE = re.compile(r'<source id="(\d+)"(?: title="([^"]*)")?[^>]*>\n(.*?)\n</source>', re.DOTALL)
+HEADING = re.compile(r"^#{1,6} (.*)$", re.MULTILINE)
 QUESTION = re.compile(r"<question>\n(.*?)\n</question>", re.DOTALL)
 
 # The weighted share of the question's terms the best sentence must contain.
 # Below this, the fake says it doesn't know.
-MIN_COVERAGE = 0.5
+MIN_COVERAGE = 0.45
+# How much a match in the sentence's title or heading counts, relative to a
+# match in the sentence itself.
+CONTEXT_WEIGHT = 0.5
+# Words that shape a question rather than say what it's about ("what does
+# X *mean*", "how *long*"). Matching them says nothing about the answer.
+QUESTION_WORDS = frozenset({"mean", "many", "much", "long", "often", "happen", "need", "get", "tell", "know"})
 
 
 class FakeLLM:
@@ -72,16 +80,18 @@ class FakeLLM:
         sources = SOURCE.findall(user_message)
         q = QUESTION.search(user_message)
         question = q.group(1) if q else SOURCE.sub("", user_message)
-        question_terms = set(textlib.terms(question))
+        question_terms = _keys(question) - QUESTION_WORDS
         if not sources or not question_terms:
             return REFUSAL
 
-        candidates = []  # (source id, sentence, its terms)
-        for source_id, body in sources:
-            for sentence in textlib.sentences(body):
-                sentence_terms = set(textlib.terms(sentence))
-                if len(sentence_terms) >= 2:
-                    candidates.append((source_id, sentence, sentence_terms))
+        candidates = []  # (source id, sentence, its own terms, its context's terms)
+        for source_id, title, body in sources:
+            for heading, section in _sections(body):
+                context = _keys(f"{title} {heading}")
+                for sentence in textlib.sentences(section):
+                    sentence_terms = _keys(sentence)
+                    if len(sentence_terms) >= 2:
+                        candidates.append((source_id, sentence, sentence_terms, context - sentence_terms))
         if not candidates:
             return REFUSAL
 
@@ -91,16 +101,41 @@ class FakeLLM:
         # that appears nowhere in the sources gets the highest weight, so a
         # question about something the sources never mention scores low.
         n = len(candidates)
-        df = Counter(t for _, _, ts in candidates for t in ts & question_terms)
+        df = Counter(t for _, _, ts, _ in candidates for t in ts & question_terms)
         weight = {t: math.log(1 + n / df[t]) if df[t] else math.log(1 + n) for t in question_terms}
         total = sum(weight.values())
 
         def score(c) -> float:
-            return sum(weight[t] for t in c[2] & question_terms)
+            # A sentence's own words count fully; words from its document
+            # title and section heading count half: "16 weeks at full pay"
+            # under the heading "Non-birthing parents" answers a question
+            # about non-birthing parents, but less surely than a sentence
+            # that says so itself.
+            own = sum(weight[t] for t in c[2] & question_terms)
+            return own + CONTEXT_WEIGHT * sum(weight[t] for t in c[3] & question_terms)
 
-        # max() keeps the first of equal scores: earlier sources (the better
-        # ranked ones) and earlier sentences win ties, deterministically.
-        best = max(candidates, key=score)
+        # Among equal scores, prefer the sentence that is most *about* the
+        # match (fewest other words: "ERR-5003: ledger unavailable." beats
+        # "If the errors are ERR-5003, page the Ledger team."). max() keeps
+        # the first of still-equal candidates: earlier (better ranked)
+        # sources and earlier sentences win, deterministically.
+        best = max(candidates, key=lambda c: (round(score(c), 9), -len(c[2])))
         if score(best) / total < MIN_COVERAGE:
             return REFUSAL
         return f"{best[1]} [{best[0]}]"
+
+
+def _keys(text: str) -> set[str]:
+    """The text's terms, with synonyms from the embedder's thesaurus mapped
+    to one key, so "trip" matches "travelling". The fake's whole knowledge
+    of the language is this table: a real model knows far more."""
+    return {CONCEPTS.get(t, t) for t in textlib.terms(text)}
+
+
+def _sections(body: str) -> list[tuple[str, str]]:
+    """Split a source into (heading, text) pieces at Markdown headings."""
+    parts = HEADING.split(body)
+    # split() with one group gives [before, heading1, text1, heading2, text2, ...]
+    sections = [("", parts[0])]
+    sections += [(parts[i], parts[i + 1]) for i in range(1, len(parts) - 1, 2)]
+    return [(h.strip(), t) for h, t in sections if t.strip()]

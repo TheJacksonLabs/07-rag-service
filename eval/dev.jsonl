@@ -35,7 +35,7 @@
 {"id": "dev-35", "category": "lookup", "question": "What eviction policy is Redis configured with?", "evidence": [{"sources": ["runbooks/redis-memory-pressure.md"], "quote": "volatile-lru"}], "answer": ["volatile-lru"], "answerable": true}
 {"id": "dev-36", "category": "lookup", "question": "How long are application logs kept?", "evidence": [{"sources": ["handbook/data-classification.md", "engineering/logging-standards.md"], "quote": "30 days"}], "answer": ["30 days"], "answerable": true}
 {"id": "dev-37", "category": "paraphrase", "question": "Can I expense a beer with dinner on a business trip?", "evidence": [{"sources": ["handbook/expenses.md"], "quote": "alcohol is not reimbursed"}], "answer": ["not reimbursed"], "answerable": true}
-{"id": "dev-38", "category": "paraphrase", "question": "I lost my YubiKey. Where do I report it?", "evidence": [{"sources": ["handbook/passwords-and-2fa.md"], "quote": "report it in #it-help"}], "answer": ["#it-help"], "answerable": true}
+{"id": "dev-38", "category": "paraphrase", "question": "I lost my YubiKey. Where do I report it?", "evidence": [{"sources": ["handbook/passwords-and-2fa.md"], "quote": "report it in #it-help"}], "answer": ["it-help"], "answerable": true}
 {"id": "dev-39", "category": "unanswerable", "question": "What is the vesting schedule for employee stock options?", "evidence": [], "answer": [], "answerable": false}
 {"id": "dev-40", "category": "unanswerable", "question": "Which airline does Larkspur have a corporate discount with?", "evidence": [], "answer": [], "answerable": false}
 {"id": "dev-41", "category": "unanswerable", "question": "How much does parking cost at the Berlin office?", "evidence": [], "answer": [], "answerable": false}

@@ -4,6 +4,7 @@
     python -m ragservice.evals retrieval eval/dev.jsonl --variant hybrid --failures
     python -m ragservice.evals compare eval/dev.jsonl vector keyword hybrid hybrid+rerank
     python -m ragservice.evals variants
+    python -m ragservice.evals answers eval/dev.jsonl --variant hybrid+rerank --max-context-tokens 1500 --show
 """
 
 import argparse
@@ -14,6 +15,7 @@ from ragservice.config import Settings
 from ragservice.corpus import load_corpus
 from ragservice.db import connect
 from ragservice.embeddings import make_embedder
+from ragservice.evals.answers import run_answers
 from ragservice.evals.dataset import load_eval_set, validate
 from ragservice.evals.runner import RunResult, Variant, run_retrieval
 from ragservice.ingest import IngestError, delete_collection, ingest_documents
@@ -130,6 +132,27 @@ def compare(args) -> int:
     return 0
 
 
+def answers(args) -> int:
+    settings = Settings.from_env()
+    embedder, llm = make_embedder(settings), make_llm(settings)
+    reranker = make_reranker(settings.reranker, llm)
+    variant = VARIANTS[args.variant]
+    with connect(settings.database_url) as conn:
+        conn.autocommit = True
+        chunker, max_tokens = COLLECTIONS[variant.collection]
+        ingest_documents(conn, load_corpus(settings.corpus_dir), embedder, variant.collection, chunker, max_tokens, prune=True)
+        run = run_answers(conn, embedder, llm, load_eval_set(args.path), variant, reranker, args.max_context_tokens)
+    print(f"{len(run.scores)} questions, {args.variant}, max_context_tokens={args.max_context_tokens}, LLM: {llm.name} ({llm.model})\n")
+    for key, value in run.summary().items():
+        print(f"  {key:<22}{value:>10.4f}" if isinstance(value, float) else f"  {key:<22}{value:>10}")
+    if args.show:
+        print("\nwrong answers, false refusals and false answers:")
+        for s in run.scores:
+            if (s.answerable and s.correct < 1) or not s.refusal_ok:
+                print(f"  {s.item_id} [{s.category}] {s.answer[:150]}")
+    return 0
+
+
 def variants(args) -> int:
     for v in VARIANTS.values():
         chunker, max_tokens = COLLECTIONS[v.collection]
@@ -155,6 +178,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("variants", nargs="+")
     p.add_argument("--budget", type=int, default=600)
     p.set_defaults(func=compare)
+    p = sub.add_parser("answers", help="answer every question and score the answers")
+    p.add_argument("path")
+    p.add_argument("--variant", default="hybrid+rerank")
+    p.add_argument("--max-context-tokens", type=int, default=1500)
+    p.add_argument("--show", action="store_true", help="print the answers it got wrong")
+    p.set_defaults(func=answers)
     p = sub.add_parser("variants", help="list the named variants")
     p.set_defaults(func=variants)
     args = parser.parse_args(argv)

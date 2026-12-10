@@ -69,3 +69,38 @@ class SearchHit(BaseModel):
 class SearchResponse(BaseModel):
     mode: str
     results: list[SearchHit]
+
+
+class AnswerRequest(Strict):
+    question: str = Field(min_length=1, max_length=1000)
+    collection: str = CollectionName
+    k: int = Field(default=5, ge=1, le=20)
+    mode: Literal["vector", "keyword", "hybrid"] = "hybrid"
+    rerank: bool = True
+    # Room for retrieved text in the prompt. The main cost lever (lesson 01).
+    max_context_tokens: int = Field(default=1500, ge=100, le=20_000)
+
+
+class CitationOut(BaseModel):
+    n: int
+    chunk_id: int
+    source: str
+    title: str
+    heading: str
+
+
+class UsageOut(BaseModel):
+    input_tokens: int
+    output_tokens: int
+
+
+class AnswerResponse(BaseModel):
+    answer: str
+    refused: bool
+    citations: list[CitationOut]
+    invalid_citations: list[int]
+    sources: list[str]  # the documents that were in the prompt, in order
+    model: str
+    usage: UsageOut
+    cost_usd: float
+    stop_reason: str

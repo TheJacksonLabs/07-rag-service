@@ -13,11 +13,14 @@ from fastapi import FastAPI, HTTPException, Request
 
 from ragservice import ingest as ingest_lib
 from ragservice.config import Settings
+from ragservice.answer import answer_question
 from ragservice.corpus import Document, load_corpus
 from ragservice.db import Conn, create_pool
 from ragservice.embeddings import make_embedder
 from ragservice.llm import make_llm
 from ragservice.schemas import (
+    AnswerRequest,
+    AnswerResponse,
     DocumentIn,
     DocumentOut,
     DocumentWritten,
@@ -109,7 +112,31 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         return SearchResponse(mode=body.mode, results=[SearchHit(**asdict(r)) for r in results])
 
+    @app.post("/answer", response_model=AnswerResponse)
+    def answer(body: AnswerRequest, conn: Conn, request: Request):
+        state = request.app.state
+        config = SearchConfig(mode=body.mode, k=body.k, rerank=body.rerank)
+        a = answer_question(
+            conn, state.embedder, state.llm, body.question, config, body.collection, state.reranker,
+            body.max_context_tokens,
+        )
+        return _answer_response(a)
+
     return app
+
+
+def _answer_response(a) -> dict:
+    return {
+        "answer": a.text,
+        "refused": a.refused,
+        "citations": [asdict(c) for c in a.citations],
+        "invalid_citations": list(a.invalid_citations),
+        "sources": [s.source for s in a.sources],
+        "model": a.model,
+        "usage": {"input_tokens": a.usage.input_tokens, "output_tokens": a.usage.output_tokens},
+        "cost_usd": a.cost_usd,
+        "stop_reason": a.stop_reason,
+    }
 
 
 def _document(conn, collection: str, source: str) -> dict:
