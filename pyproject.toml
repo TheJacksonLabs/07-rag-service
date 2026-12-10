@@ -1,0 +1,41 @@
+[project]
+name = "ragservice"
+version = "0.1.0"
+description = "A retrieval-augmented question-answering service, built step by step as a course."
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.165",
+    "uvicorn>=0.30",
+    "psycopg[binary]>=3.2",
+    "psycopg-pool>=3.2",
+    "pgvector>=0.4",
+    "numpy>=2.0",
+    "anthropic>=2.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "httpx2",  # the HTTP client FastAPI's TestClient uses
+]
+# Only if you want real embeddings from Voyage AI (lesson 02). Nothing in
+# the course or its tests needs it.
+voyage = ["voyageai>=0.3"]
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+# Non-Python files must be listed, or a normal (non-editable) install
+# silently leaves them out.
+[tool.setuptools.package-data]
+ragservice = ["migrations/*.sql"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+# Any warning fails the test run: deprecations get fixed when they appear.
+filterwarnings = ["error"]
