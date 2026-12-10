@@ -174,6 +174,18 @@ mistake costs you more. For an internal wiki, a false "I don't know" is
 annoying; a confident wrong answer about an expense limit costs someone
 money. 0.45 is the highest-scoring setting with no false answers.
 
+Now notice what just happened. Three fixes found by reading dev-set
+failures, and a threshold picked by sweeping the dev set: that is exactly
+the "tuning on the set you report" that lesson 06 warned about. So treat
+every answer number on the dev set from here on as **optimistic**. "No
+false answers" is true of these 42 questions, and nothing more. The honest
+check is the held-out set, which none of this tuning saw: the fake was
+frozen in this lesson, before the held-out questions were written, and
+hasn't changed since. You'll run it in the boss, and you'll see the
+generalisation gap a held-out set exists to show: with the full context,
+the threshold that never answered an unanswerable dev question answers one
+of the held-out ones.
+
 ## Measuring answers
 
 `src/ragservice/evals/answers.py` scores each answer against the same

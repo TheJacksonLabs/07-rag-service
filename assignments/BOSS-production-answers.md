@@ -4,7 +4,11 @@
 ship: never quote an outdated policy, never exceed a per-request cost cap,
 and prove it on a held-out question set, end to end through the API.
 
-**Time:** 2 days (days 156–157). **Start from:** `git checkout -b boss lesson-09`
+**Time:** 2 days (days 156–157). **Start from:** `git checkout -b boss main`
+
+(`main` is lesson 09 plus fixes made after a review, including stricter
+boss tests. Starting from the `lesson-09` tag gives you older tests that a
+wrong solution can pass.)
 
 No hints this time. Everything you need is in lessons 01–09. The tests in
 `tests/assignments/test_boss.py` talk to the service only over HTTP, like
@@ -63,6 +67,27 @@ otherwise, using the fake LLM, and require:
 | superseded documents among any response's `sources` | none |
 | every response's `cost_usd` | ≤ the cap |
 | the day's ledger (`/usage`) | equal to the sum of the responses' `cost_usd`, and ≤ $0.06 |
+
+**How these gates were set, honestly.** The fake LLM and its refusal
+threshold were tuned on the dev set in lesson 08, and frozen before the
+held-out set was written. The gates and the 0.012 cap were then set from
+the reference solution's held-out run: 18 of 21 answerable questions
+correct, 24 of 25 refusals right, evidence retrieved for 20 of 21, $0.050
+in total. That leaves about one question of margin on each gate. Two
+consequences:
+
+- The gates are deterministic, not lenient. Any solution that meets parts
+  A and B exactly gets the reference numbers. If a held-out gate fails by
+  one question, compare which sources your capped requests keep with part
+  B's rules before you look anywhere else.
+- At full context (no cap), the reference solution answers one of the
+  unanswerable held-out questions. The cap happens to leave out the
+  source that misleads the fake. That isn't something to be proud of:
+  it's the dev-set tuning from lesson 08 failing to generalise, which is
+  what a held-out set is for. Say so in your write-up (question 2 below).
+
+Never change the fake, its threshold or these gates to make a held-out
+test pass. That would turn the held-out set into a second dev set.
 
 ## Done when
 

@@ -134,6 +134,14 @@ pytest --assignment a01
 Each assignment stands alone: assignment 05 never needs your solution to
 assignment 03. Solutions are on the `solutions` branch. Try first.
 
+Some assignment tests were tightened on `main` after the lesson tags were
+made. When your tests pass, bring in the latest ones and run them again:
+
+```bash
+git checkout main -- tests/assignments
+pytest --assignment a03
+```
+
 ## The rhythm
 
 This repo runs in parallel with the ops track (observability:
