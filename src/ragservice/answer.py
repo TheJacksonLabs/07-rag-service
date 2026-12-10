@@ -111,6 +111,14 @@ def is_refusal(text: str) -> bool:
     return text.strip().startswith(REFUSAL[:-1])  # tolerate a missing full stop
 
 
+class CostCapTooLow(Exception):
+    pass
+
+
+def _worst_case(llm: LLMProvider, prompt: Prompt, max_tokens: int) -> float:
+    return cost_usd(llm.model, Usage(llm.count_tokens(prompt.system, prompt.messages), max_tokens))
+
+
 def answer_question(
     conn: psycopg.Connection,
     embedder: Embedder,
@@ -122,12 +130,25 @@ def answer_question(
     max_context_tokens: int = 1500,
     max_tokens: int = 1024,
     before_llm: Callable[[Prompt, int], None] | None = None,
+    max_cost_usd: float | None = None,
 ) -> Answer:
     """`before_llm(prompt, max_tokens)` runs just before the LLM call, when
     the cost of the call can be estimated: the place for a budget check
     (lesson 09). It may raise to stop the call."""
     results = search(conn, embedder, question, config, collection, reranker)
     prompt = build_prompt(question, results, max_context_tokens)
+    if max_cost_usd is not None and prompt.sources:
+        # Boss: drop the lowest-ranked sources until the worst case (all
+        # input plus max_tokens of output) fits the cap.
+        sources = list(prompt.sources)
+        while sources and _worst_case(llm, prompt, max_tokens) > max_cost_usd:
+            sources.pop()
+            prompt = build_prompt(question, sources, max_context_tokens)
+        if not sources:
+            raise CostCapTooLow(
+                f"no answer fits ${max_cost_usd:.4f}: the answer alone may cost "
+                f"${cost_usd(llm.model, Usage(0, max_tokens)):.4f}"
+            )
     if not prompt.sources:
         # Nothing to answer from: refuse without paying for an LLM call.
         return Answer(question, REFUSAL, True, (), (), (), llm.model, Usage(0, 0), 0.0, "end_turn")

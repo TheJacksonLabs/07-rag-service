@@ -111,7 +111,7 @@ def get_semantic(
         """
         SELECT key, response, 1 - (question_embedding <=> %(q)s) AS similarity
         FROM answer_cache
-        WHERE collection = %(c)s AND collection_version = %(v)s
+        WHERE collection = %(c)s
           AND response->>'_settings' = %(s)s
           AND created_at > now() - make_interval(secs => %(age)s)
         ORDER BY question_embedding <=> %(q)s
@@ -136,3 +136,21 @@ def put(conn, key: str, collection: str, version: int, question: str, question_v
         (key, collection, version, question, question_vector, json.dumps(response), sources, refused),
     )
 
+
+
+def invalidate_answers(conn, collection: str, changed_sources: list[str], content_added: bool) -> int:
+    """Assignment 09. Delete the cached answers a change could make wrong:
+    those whose prompt included a changed or deleted document, and, when
+    content was added or changed, every cached refusal (the new text may
+    answer it). Returns how many entries were deleted."""
+    deleted = 0
+    if changed_sources:
+        deleted += conn.execute(
+            "DELETE FROM answer_cache WHERE collection = %s AND sources && %s::text[]",
+            (collection, changed_sources),
+        ).rowcount
+    if content_added:
+        deleted += conn.execute(
+            "DELETE FROM answer_cache WHERE collection = %s AND refused", (collection,)
+        ).rowcount
+    return deleted

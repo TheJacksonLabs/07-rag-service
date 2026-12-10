@@ -27,3 +27,30 @@ def rrf(result_lists: list[list[SearchResult]], k: int = 60) -> list[SearchResul
     # Ties broken by chunk id, so the order never depends on dict order.
     ordered = sorted(scores, key=lambda cid: (-scores[cid], cid))
     return [replace(first_seen[cid], score=scores[cid]) for cid in ordered]
+
+
+def fuse_linear(result_lists: list[list[SearchResult]], weights: list[float]) -> list[SearchResult]:
+    """Weighted sum of min-max normalised scores (assignment 05).
+
+    Each list's scores are rescaled to 0..1 (best = 1, worst = 0; all-equal
+    lists become all 1), a chunk missing from a list scores 0 there, and the
+    fused score is the weighted sum. Unlike RRF this uses the size of the
+    score gaps, which helps when one retriever is confident and hurts when
+    its scores are poorly calibrated.
+    """
+    if len(weights) != len(result_lists):
+        raise ValueError("one weight per result list")
+    if any(w < 0 for w in weights):
+        raise ValueError("weights must not be negative")
+    scores: dict[int, float] = {}
+    first_seen: dict[int, SearchResult] = {}
+    for results, weight in zip(result_lists, weights):
+        if not results:
+            continue
+        hi, lo = max(x.score for x in results), min(x.score for x in results)
+        for x in results:
+            norm = 1.0 if hi == lo else (x.score - lo) / (hi - lo)
+            scores[x.chunk_id] = scores.get(x.chunk_id, 0.0) + weight * norm
+            first_seen.setdefault(x.chunk_id, x)
+    ordered = sorted(scores, key=lambda cid: (-scores[cid], cid))
+    return [replace(first_seen[cid], score=scores[cid]) for cid in ordered]

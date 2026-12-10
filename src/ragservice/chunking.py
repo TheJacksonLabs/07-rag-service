@@ -19,6 +19,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 
+from ragservice import text as textlib
 from ragservice.corpus import Document
 from ragservice.llm.tokens import estimate_tokens
 
@@ -180,10 +181,34 @@ def _pack(paragraphs: list[str], max_tokens: int) -> list[str]:
     return pieces
 
 
+# --- 4. sentence windows (assignment 03) ---------------------------------------
+
+
+def sentence_chunks(doc: Document, max_tokens: int = 120, overlap_sentences: int = 1) -> list[Chunk]:
+    """Pack whole sentences into chunks of at most max_tokens; each chunk
+    starts with the last `overlap_sentences` sentences of the previous one."""
+    if overlap_sentences < 0:
+        raise ValueError("overlap_sentences must be >= 0")
+    sents = textlib.sentences(doc.text)
+    chunks: list[Chunk] = []
+    start = 0
+    while start < len(sents):
+        end = start + 1  # always at least one sentence, even if it's too long
+        while end < len(sents) and estimate_tokens(" ".join(sents[start : end + 1])) <= max_tokens:
+            end += 1
+        chunks.append(_chunk(doc, len(chunks), "", " ".join(sents[start:end])))
+        if end == len(sents):
+            break
+        # Overlap, but always move forward by at least one sentence.
+        start = max(end - overlap_sentences, start + 1)
+    return chunks
+
+
 CHUNKERS: dict[str, Callable[..., list[Chunk]]] = {
     "whole": whole_document,
     "fixed": fixed_size,
     "markdown": markdown_sections,
+    "sentences": sentence_chunks,
 }
 
 

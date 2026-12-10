@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 
 import psycopg
 
+from ragservice.caching import invalidate_answers
 from ragservice.chunking import Chunk, get_chunker
 from ragservice.config import Settings
 from ragservice.corpus import Document, load_corpus
@@ -129,6 +130,10 @@ def ingest_documents(
     if report.changed:
         with conn.transaction():
             conn.execute("UPDATE collections SET version = version + 1 WHERE name = %s", (collection,))
+            # Assignment 09: precise cache invalidation.
+            invalidate_answers(
+                conn, collection, report.updated + report.deleted, bool(report.added or report.updated)
+            )
     return report
 
 
@@ -145,6 +150,7 @@ def delete_document(conn: psycopg.Connection, collection: str, source: str) -> b
         ).fetchone()
         if deleted:
             conn.execute("UPDATE collections SET version = version + 1 WHERE name = %s", (collection,))
+            invalidate_answers(conn, collection, [source], content_added=False)
     return deleted is not None
 
 

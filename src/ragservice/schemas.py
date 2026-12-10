@@ -1,6 +1,6 @@
 """Request and response bodies (Pydantic), as in repo 02."""
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -55,6 +55,13 @@ class SearchRequest(Strict):
     collection: str = CollectionName
     mode: Literal["vector", "keyword", "hybrid"] = "hybrid"
     rerank: bool = False
+    include_superseded: bool = False  # boss
+    # Assignment 04: filters.
+    source_prefix: str | None = Field(default=None, min_length=1, max_length=200)
+    tags: list[Annotated[str, Field(min_length=1, max_length=50)]] | None = Field(default=None, max_length=10)
+    # Assignment 05: fusion.
+    fusion: Literal["rrf", "linear"] = "rrf"
+    vector_weight: float = Field(default=0.5, ge=0, le=1)
 
 
 class SearchHit(BaseModel):
@@ -81,6 +88,9 @@ class AnswerRequest(Strict):
     max_context_tokens: int = Field(default=1500, ge=100, le=20_000)
     # false: always compute a fresh answer (and don't store it).
     cache: bool = True
+    # Boss: outdated documents, and a hard cap on this request's worst case.
+    include_superseded: bool = False
+    max_cost_usd: float | None = Field(default=None, gt=0)
 
 
 class CitationOut(BaseModel):
@@ -106,6 +116,7 @@ class AnswerResponse(BaseModel):
     usage: UsageOut
     cost_usd: float
     stop_reason: str
+    grounded: bool  # assignment 08: every sentence cited and supported
     cached: Literal["exact", "semantic"] | None = None
 
 

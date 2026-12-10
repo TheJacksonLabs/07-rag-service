@@ -17,10 +17,11 @@ from ragservice import ingest as ingest_lib
 from ragservice.caching import CachedEmbedder
 from ragservice.config import Settings
 from ragservice.costs import BudgetExceeded, check_budget, log_answer, record_call, usage_today
-from ragservice.answer import answer_question
+from ragservice.answer import CostCapTooLow, answer_question
 from ragservice.corpus import Document, load_corpus
 from ragservice.db import Conn, create_pool
 from ragservice.embeddings import make_embedder
+from ragservice.grounding import check_grounding
 from ragservice.llm import LLMError, RecordingLLM, make_llm
 from ragservice.schemas import (
     AnswerRequest,
@@ -123,7 +124,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/search", response_model=SearchResponse)
     def search(body: SearchRequest, conn: Conn, request: Request):
         _check_embedder(conn, body.collection, request.app.state.embedder)
-        config = SearchConfig(mode=body.mode, k=body.k, rerank=body.rerank)
+        config = SearchConfig(
+            mode=body.mode,
+            k=body.k,
+            rerank=body.rerank,
+            fusion=body.fusion,  # assignment 05
+            vector_weight=body.vector_weight,
+            source_prefix=body.source_prefix,  # assignment 04
+            tags=tuple(body.tags) if body.tags else None,
+            include_superseded=body.include_superseded,  # boss
+        )
         try:
             results = run_search(
                 conn, request.app.state.embedder, body.query, config, body.collection, request.app.state.reranker
@@ -136,7 +146,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def answer(body: AnswerRequest, conn: Conn, request: Request):
         state = request.app.state
         _check_embedder(conn, body.collection, state.embedder)
-        config = SearchConfig(mode=body.mode, k=body.k, rerank=body.rerank)
+        config = SearchConfig(mode=body.mode, k=body.k, rerank=body.rerank, include_superseded=body.include_superseded)
         version = caching.collection_version(conn, body.collection)
         # Everything besides the question that decides the answer. Part of
         # the cache key, so changing any of it can't serve a stale answer.
@@ -144,9 +154,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "mode": body.mode, "k": body.k, "rerank": body.rerank,
             "max_context_tokens": body.max_context_tokens, "model": state.llm.model,
             "max_tokens": settings.answer_max_tokens,
+            "include_superseded": body.include_superseded, "max_cost_usd": body.max_cost_usd,
         }
         settings_key = json.dumps(answer_settings, sort_keys=True)
-        key = caching.answer_key(body.collection, version or 0, body.question, answer_settings)
+        # Assignment 09: keys no longer include the collection version; the
+        # ingest invalidates exactly the answers a change affects instead.
+        key = caching.answer_key(body.collection, 0, body.question, answer_settings)
         question_vector = None
 
         if body.cache and version is not None:
@@ -173,9 +186,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             a = answer_question(
                 conn, state.embedder, state.llm, body.question, config, body.collection, state.reranker,
                 body.max_context_tokens, settings.answer_max_tokens, before_llm=budget_guard,
+                max_cost_usd=body.max_cost_usd,
             )
         except BudgetExceeded as e:
             raise HTTPException(429, str(e)) from e
+        except CostCapTooLow as e:
+            raise HTTPException(402, str(e)) from e
         except LLMError as e:
             # The provider failed after the SDK's own retries. 503 tells the
             # client to try again later; 502 that our upstream rejected the
@@ -220,6 +236,7 @@ def _answer_response(a) -> dict:
         "usage": {"input_tokens": a.usage.input_tokens, "output_tokens": a.usage.output_tokens},
         "cost_usd": a.cost_usd,
         "stop_reason": a.stop_reason,
+        "grounded": not check_grounding(a.text, [f"{x.heading} {x.content}" for x in a.sources]),
     }
 
 
