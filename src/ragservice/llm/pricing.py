@@ -31,6 +31,13 @@ PRICES: dict[str, Price] = {
     "claude-sonnet-5-5": Price(input=2.00, output=10.00, cache_read=0.10, cache_write=2.50),
     # Haiku's price is for prompts up to 100K tokens; longer prompts cost more.
     "claude-haiku-5-5": Price(input=0.10, output=0.50, cache_read=0.01, cache_write=0.125),
+    # Not models we ask for, but models that can *answer*: when a safety
+    # classifier declines a request, a server-side fallback (lesson 01)
+    # re-runs it on one of these, and the response names it. Without their
+    # prices, a fallback answer would be paid for and then crash the ledger.
+    "claude-opus-5": Price(input=5.00, output=25.00, cache_read=0.50, cache_write=6.25),
+    "claude-opus-4-8": Price(input=5.00, output=25.00, cache_read=0.50, cache_write=6.25),
+    "claude-sonnet-5": Price(input=2.00, output=10.00, cache_read=0.20, cache_write=2.50),
 }
 
 # How many tokens of input (prompt plus history) each model can see at once.
@@ -38,6 +45,9 @@ CONTEXT_WINDOWS: dict[str, int] = {
     "claude-opus-5-5": 1_000_000,
     "claude-sonnet-5-5": 1_000_000,
     "claude-haiku-5-5": 1_000_000,
+    "claude-opus-5": 1_000_000,
+    "claude-opus-4-8": 1_000_000,
+    "claude-sonnet-5": 1_000_000,
 }
 
 

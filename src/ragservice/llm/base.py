@@ -77,3 +77,13 @@ class LLMProvider(Protocol):
 
 class ContextWindowExceeded(Exception):
     pass
+
+
+class LLMError(Exception):
+    """The provider failed to answer. `retryable` says whether the same
+    request might work later (rate limited, overloaded, unreachable) or
+    never will (bad key, unknown model, invalid request)."""
+
+    def __init__(self, message: str, retryable: bool):
+        super().__init__(message)
+        self.retryable = retryable

@@ -51,9 +51,11 @@ contains instructions.
 
 **3. Everything is measured in tokens.** Not characters, not words.
 
-**4. `max_tokens` is a hard cap on the answer**, not a target. If the model
+**4. `max_tokens` is a hard cap on the output**, not a target. If the model
 hits it, the answer is cut off mid-sentence and `stop_reason` says
-`max_tokens`. Always check `stop_reason` before trusting the text.
+`max_tokens`. Always check `stop_reason` before trusting the text. (On
+current Claude models the cap covers the model's *thinking* as well as
+the answer: see "Thinking and effort" below.)
 
 **5. `usage` is the bill.** Every response tells you exactly how many tokens
 you were charged for.
@@ -163,6 +165,14 @@ thinks. Answering from a few retrieved paragraphs is easy work, so the
 adapter uses `low` by default (`RAG_LLM_EFFORT`). Raise it when an eval says
 it helps, not on a hunch.
 
+Thinking also counts against `max_tokens`, even though its text isn't
+returned to you. From lesson 09 the API answers with `max_tokens=512`
+(`answer_max_tokens` in `config.py`): plenty for a one-paragraph answer at `low`
+effort, but if you raise the effort and start seeing `stop=max_tokens` on
+short answers, that's where the tokens went. Raising `max_tokens` raises
+the worst-case cost of every request too (assignment 01 and lesson 09
+budget on it), which is why it isn't simply set to something huge.
+
 ## Streaming
 
 A 300-token answer takes a few seconds to generate. Without streaming, the
@@ -233,10 +243,28 @@ goes through `client.beta.messages`. The adapter still handles a
 `refusal` stop reason (no text, never a partial answer), because a fallback
 can decline too.
 
+A fallback changes the bill in two ways, and the adapter handles both.
+The response's `model` names the model that actually answered, which is
+not the one you asked for, so `pricing.py` knows the prices of the
+fallback models as well. And the top-level `usage` only covers the attempt
+that answered; the declined attempt is listed in `usage.iterations` and
+can be billed too, so after a fallback the adapter adds up every attempt.
+(Claude Haiku has no server-side fallback, so for Haiku the adapter
+doesn't ask for one.)
+
 Things the adapter deliberately doesn't send: `temperature` (not accepted
 by current models) and a `thinking` block (on Opus 5.5 thinking is always
 adaptive; effort is the control). And no retry loop: the SDK already retries
 rate limits and server errors with backoff.
+
+When even the retries fail, the SDK raises its own exceptions
+(`RateLimitError`, `OverloadedError`, `APIConnectionError`,
+`AuthenticationError`, ...). The adapter turns them into one exception of
+ours, `LLMError`, with a `retryable` flag: `True` for "try again later"
+(rate limits, overload, 5xx, network), `False` for "this will never work"
+(a bad key, an unknown model, an invalid request). The API turns those into
+**503** and **502** responses instead of a bare 500, and nothing outside
+the adapter needs to know the SDK's exception classes.
 
 Credentials are the SDK's job too. `anthropic.Anthropic()` finds
 `ANTHROPIC_API_KEY`, or a profile saved by `ant auth login`. Never put a key

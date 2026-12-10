@@ -21,7 +21,7 @@ from ragservice.answer import answer_question
 from ragservice.corpus import Document, load_corpus
 from ragservice.db import Conn, create_pool
 from ragservice.embeddings import make_embedder
-from ragservice.llm import RecordingLLM, make_llm
+from ragservice.llm import LLMError, RecordingLLM, make_llm
 from ragservice.schemas import (
     AnswerRequest,
     AnswerResponse,
@@ -124,9 +124,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def search(body: SearchRequest, conn: Conn, request: Request):
         _check_embedder(conn, body.collection, request.app.state.embedder)
         config = SearchConfig(mode=body.mode, k=body.k, rerank=body.rerank)
-        results = run_search(
-            conn, request.app.state.embedder, body.query, config, body.collection, request.app.state.reranker
-        )
+        try:
+            results = run_search(
+                conn, request.app.state.embedder, body.query, config, body.collection, request.app.state.reranker
+            )
+        except LLMError as e:  # only with the LLM reranker
+            raise HTTPException(503 if e.retryable else 502, str(e)) from e
         return SearchResponse(mode=body.mode, results=[SearchHit(**asdict(r)) for r in results])
 
     @app.post("/answer", response_model=AnswerResponse)
@@ -173,6 +176,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
         except BudgetExceeded as e:
             raise HTTPException(429, str(e)) from e
+        except LLMError as e:
+            # The provider failed after the SDK's own retries. 503 tells the
+            # client to try again later; 502 that our upstream rejected the
+            # request, which retrying won't fix.
+            raise HTTPException(503 if e.retryable else 502, str(e)) from e
         response = _answer_response(a)
         log_answer(conn, body.collection, body.question, None, a.refused, a.cost_usd)
         # Only complete answers are cached: a truncated one (max_tokens)

@@ -3,7 +3,7 @@
 import os
 
 from ragservice.config import Settings
-from ragservice.llm.base import Completion, ContextWindowExceeded, LLMProvider, Message, TextDelta, Usage
+from ragservice.llm.base import Completion, ContextWindowExceeded, LLMError, LLMProvider, Message, TextDelta, Usage
 from ragservice.llm.fake import FakeLLM
 
 __all__ = [
@@ -11,6 +11,7 @@ __all__ = [
     "Completion",
     "ContextWindowExceeded",
     "FakeLLM",
+    "LLMError",
     "LLMProvider",
     "Message",
     "TextDelta",

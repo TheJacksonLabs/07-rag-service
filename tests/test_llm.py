@@ -184,3 +184,144 @@ def test_with_a_key_claude_is_used(monkeypatch):
 def test_unknown_provider_is_an_error():
     with pytest.raises(ValueError):
         make_llm(Settings(llm_provider="carrier-pigeon"))
+
+
+# --- the Anthropic adapter, through the real SDK ------------------------------
+#
+# The stub above checks what the adapter asks for. These run the real SDK
+# client against a fake HTTP server (an httpx transport that answers in
+# process), so the SDK itself serialises the request, parses the response
+# and raises its own exceptions. Still no network and no key.
+
+import json  # noqa: E402
+
+import anthropic  # noqa: E402
+import httpx2  # noqa: E402
+
+from ragservice.llm import LLMError  # noqa: E402
+
+
+def sdk_llm(handler, model="claude-opus-5-5"):
+    """An AnthropicLLM on a real SDK client whose HTTP requests go to handler."""
+    client = anthropic.Anthropic(
+        api_key="sk-ant-test-not-a-real-key",
+        http_client=httpx2.Client(transport=httpx2.MockTransport(handler)),
+        max_retries=0,  # the SDK's retries are its business; don't wait for them here
+    )
+    return AnthropicLLM(model=model, client=client)
+
+
+def message_json(text="Up to EUR 60 per day [1].", model="claude-opus-5-5", **usage):
+    return {
+        "id": "msg_test", "type": "message", "role": "assistant", "model": model,
+        "content": [{"type": "text", "text": text}],
+        "stop_reason": "end_turn", "stop_sequence": None,
+        "usage": {"input_tokens": 812, "output_tokens": 40, "cache_read_input_tokens": 0,
+                  "cache_creation_input_tokens": 0, **usage},
+    }
+
+
+def test_the_sdk_sends_what_the_adapter_asks_for():
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return httpx2.Response(200, json=message_json())
+
+    result = sdk_llm(handler).complete("be brief", [Message("user", "hi")], 512)
+    assert result == Completion("Up to EUR 60 per day [1].", "claude-opus-5-5", Usage(812, 40), "end_turn")
+    (request,) = requests
+    body = json.loads(request.content)
+    assert request.url.path == "/v1/messages"
+    assert request.headers["anthropic-beta"] == FALLBACK_BETA
+    assert body["fallbacks"] == "default" and body["output_config"] == {"effort": "low"}
+    assert body["max_tokens"] == 512 and body["system"] == "be brief"
+
+
+def test_haiku_has_no_server_side_fallback_so_none_is_requested():
+    bodies = []
+
+    def handler(request):
+        bodies.append(json.loads(request.content))
+        return httpx2.Response(200, json=message_json(model="claude-haiku-5-5"))
+
+    sdk_llm(handler, model="claude-haiku-5-5").complete("s", [Message("user", "q")], 100)
+    assert "fallbacks" not in bodies[0]
+
+
+def test_a_fallback_answer_is_priced_and_every_attempt_is_counted():
+    # The requested model declined after 5 tokens; a fallback model answered.
+    iterations = [
+        {"type": "message", "model": "claude-opus-5-5", "input_tokens": 800, "output_tokens": 5,
+         "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0},
+        {"type": "fallback_message", "model": "claude-opus-4-8", "input_tokens": 800, "output_tokens": 20,
+         "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0},
+    ]
+    body = message_json(model="claude-opus-4-8", input_tokens=800, output_tokens=20, iterations=iterations)
+    body["content"].insert(0, {"type": "fallback", "from": {"model": "claude-opus-5-5"}, "to": {"model": "claude-opus-4-8"}})
+    result = sdk_llm(lambda request: httpx2.Response(200, json=body)).complete("s", [Message("user", "q")], 100)
+    assert result.model == "claude-opus-4-8" and result.text == "Up to EUR 60 per day [1]."
+    assert result.usage == Usage(1600, 25)
+    assert cost_usd(result.model, result.usage) > 0  # a known price: the ledger can record it
+
+
+def test_streaming_through_the_sdk():
+    events = [
+        {"type": "message_start", "message": {**message_json(text=""), "content": [], "stop_reason": None,
+                                              "usage": {"input_tokens": 812, "output_tokens": 1}}},
+        {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Up to EUR 60 "}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "per day [1]."}},
+        {"type": "content_block_stop", "index": 0},
+        {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": None}, "usage": {"output_tokens": 40}},
+        {"type": "message_stop"},
+    ]
+    sse = "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events)
+
+    def handler(request):
+        assert json.loads(request.content)["stream"] is True
+        return httpx2.Response(200, content=sse.encode(), headers={"content-type": "text/event-stream"})
+
+    *deltas, final = sdk_llm(handler).stream("s", [Message("user", "q")], 100)
+    assert [d.text for d in deltas] == ["Up to EUR 60 ", "per day [1]."]
+    assert final == Completion("Up to EUR 60 per day [1].", "claude-opus-5-5", Usage(812, 40), "end_turn")
+
+
+def test_count_tokens_through_the_sdk():
+    def handler(request):
+        assert request.url.path == "/v1/messages/count_tokens"
+        return httpx2.Response(200, json={"input_tokens": 321})
+
+    assert sdk_llm(handler).count_tokens("s", [Message("user", "q")]) == 321
+
+
+@pytest.mark.parametrize(
+    ("status", "error_type", "retryable"),
+    [
+        (429, "rate_limit_error", True),
+        (529, "overloaded_error", True),
+        (500, "api_error", True),
+        (400, "invalid_request_error", False),
+        (401, "authentication_error", False),
+    ],
+)
+def test_sdk_errors_become_llm_errors(status, error_type, retryable):
+    def handler(request):
+        return httpx2.Response(status, json={"type": "error", "error": {"type": error_type, "message": "nope"}})
+
+    llm = sdk_llm(handler)
+    for call in (lambda: llm.complete("s", [Message("user", "q")], 100),
+                 lambda: list(llm.stream("s", [Message("user", "q")], 100)),
+                 lambda: llm.count_tokens("s", [Message("user", "q")])):
+        with pytest.raises(LLMError) as e:
+            call()
+        assert e.value.retryable is retryable
+
+
+def test_an_unreachable_api_is_a_retryable_llm_error():
+    def handler(request):
+        raise httpx2.ConnectError("connection refused")
+
+    with pytest.raises(LLMError) as e:
+        sdk_llm(handler).complete("s", [Message("user", "q")], 100)
+    assert e.value.retryable

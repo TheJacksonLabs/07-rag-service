@@ -98,3 +98,20 @@ def test_a_collection_built_by_another_embedder_is_refused(client, collection, c
     for path, body in [("/search", {"query": "coffee"}), ("/answer", {"question": "coffee?"})]:
         resp = client.post(path, json={**body, "collection": collection})
         assert resp.status_code == 409 and "--recreate" in resp.json()["detail"], path
+
+
+def test_an_llm_outage_is_a_503_not_a_500(client):
+    from ragservice.llm import FakeLLM, LLMError
+
+    class Down(FakeLLM):
+        def complete(self, system, messages, max_tokens):
+            raise LLMError("overloaded", retryable=True)
+
+    class Rejecting(FakeLLM):
+        def complete(self, system, messages, max_tokens):
+            raise LLMError("invalid x-api-key", retryable=False)
+
+    for llm, status in [(Down(), 503), (Rejecting(), 502)]:
+        client.app.state.llm = llm
+        resp = client.post("/answer", json={"question": "How long are idempotency keys remembered?", "cache": False})
+        assert resp.status_code == status, resp.text
