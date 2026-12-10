@@ -19,7 +19,7 @@ def db(corpus_db):
 @pytest.mark.parametrize(
     "query, source, heading",
     [
-        ("when do carried over PTO days expire", "handbook/pto-policy-2025.md", "Carry-over"),
+        ("how often are tier 1 databases restored in a drill", "runbooks/restore-from-backup.md", "Drills"),
         ("the ledger read replica is lagging behind", "runbooks/ledger-db-replication-lag.md", ""),
         ("what is the on-call allowance per week", "engineering/on-call.md", "Compensation"),
     ],
