@@ -12,7 +12,7 @@ def test_health(client):
 
 
 def test_search(client):
-    resp = client.post("/search", json={"query": "what is the on-call allowance per week", "k": 3})
+    resp = client.post("/search", json={"query": "what is the on-call allowance per week", "k": 3, "mode": "vector"})
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["mode"] == "vector"
@@ -21,6 +21,20 @@ def test_search(client):
     assert set(top) == {"chunk_id", "source", "title", "heading", "content", "score"}
     assert (top["source"], top["heading"]) == ("engineering/on-call.md", "Compensation")
     assert "EUR 350 per week" in top["content"]
+
+
+def test_search_defaults_to_hybrid(client):
+    body = client.post("/search", json={"query": "what does ERR-5003 mean"}).json()
+    assert body["mode"] == "hybrid" and len(body["results"]) == 5
+
+
+def test_search_modes_and_rerank(client):
+    q = "how much is the chargeback fee"
+    for mode in ("vector", "keyword", "hybrid"):
+        for rerank in (False, True):
+            resp = client.post("/search", json={"query": q, "mode": mode, "rerank": rerank, "k": 3})
+            assert resp.status_code == 200, resp.text
+            assert len(resp.json()["results"]) == 3
 
 
 def test_search_validation(client):
@@ -32,6 +46,7 @@ def test_search_validation(client):
         {"query": "x", "colection": "default"},  # typo: unknown fields are rejected
         {"query": "x", "collection": "Bad Name!"},
         {"query": "x", "mode": "telepathy"},
+        {"query": "x", "rerank": "maybe"},
     ]:
         assert client.post("/search", json=body).status_code == 422, body
 

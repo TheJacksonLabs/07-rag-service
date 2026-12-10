@@ -28,6 +28,8 @@ class Settings:
     embedder: str = "hashing"
     # Must match the vector(512) column in the migrations.
     embedding_dim: int = 512
+    # Used when a search asks for rerank: "lexical" (offline) or "llm".
+    reranker: str = "lexical"
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -40,4 +42,5 @@ class Settings:
             llm_model=os.environ.get("RAG_LLM_MODEL", "claude-opus-5-5"),
             llm_effort=os.environ.get("RAG_LLM_EFFORT", "low"),
             embedder=os.environ.get("RAG_EMBEDDER", "hashing"),
+            reranker=os.environ.get("RAG_RERANKER", "lexical"),
         )

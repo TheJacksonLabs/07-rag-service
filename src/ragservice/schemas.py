@@ -53,7 +53,8 @@ class SearchRequest(Strict):
     query: str = Field(min_length=1, max_length=1000)
     k: int = Field(default=5, ge=1, le=50)
     collection: str = CollectionName
-    mode: Literal["vector"] = "vector"
+    mode: Literal["vector", "keyword", "hybrid"] = "hybrid"
+    rerank: bool = False
 
 
 class SearchHit(BaseModel):

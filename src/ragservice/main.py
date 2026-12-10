@@ -27,7 +27,8 @@ from ragservice.schemas import (
     SearchRequest,
     SearchResponse,
 )
-from ragservice.search import vector_search
+from ragservice.rerank import make_reranker
+from ragservice.search import SearchConfig, search as run_search
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -41,6 +42,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.pool = create_pool(settings.database_url)
         app.state.embedder = make_embedder(settings)
         app.state.llm = make_llm(settings)
+        app.state.reranker = make_reranker(settings.reranker, app.state.llm)
         try:
             yield
         finally:
@@ -101,7 +103,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/search", response_model=SearchResponse)
     def search(body: SearchRequest, conn: Conn, request: Request):
-        results = vector_search(conn, request.app.state.embedder, body.query, body.k, body.collection)
+        config = SearchConfig(mode=body.mode, k=body.k, rerank=body.rerank)
+        results = run_search(
+            conn, request.app.state.embedder, body.query, config, body.collection, request.app.state.reranker
+        )
         return SearchResponse(mode=body.mode, results=[SearchHit(**asdict(r)) for r in results])
 
     return app
