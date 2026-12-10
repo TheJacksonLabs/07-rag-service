@@ -119,6 +119,12 @@ def ingest_documents(
     return report
 
 
+def delete_collection(conn: psycopg.Connection, name: str) -> bool:
+    """Delete a collection with all its documents and chunks."""
+    with conn.transaction():
+        return conn.execute("DELETE FROM collections WHERE name = %s RETURNING name", (name,)).fetchone() is not None
+
+
 def delete_document(conn: psycopg.Connection, collection: str, source: str) -> bool:
     with conn.transaction():
         deleted = conn.execute(
@@ -173,11 +179,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--chunker", default=settings.chunker)
     parser.add_argument("--max-tokens", type=int, default=settings.chunk_max_tokens)
     parser.add_argument("--corpus", default=settings.corpus_dir)
+    parser.add_argument(
+        "--recreate", action="store_true", help="delete the collection first (after changing chunker or embedder)"
+    )
     args = parser.parse_args(argv)
 
     docs = load_corpus(args.corpus)
     with connect(settings.database_url) as conn:
         conn.autocommit = True  # transactions are explicit in ingest_documents
+        if args.recreate:
+            delete_collection(conn, args.collection)
         report = ingest_documents(
             conn, docs, make_embedder(settings), args.collection, args.chunker, args.max_tokens, prune=True
         )

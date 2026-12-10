@@ -32,6 +32,10 @@ GROUPS: dict[str, list[str]] = {
     "payout": ["payout", "settlement", "transfer to bank"],
     "travel": ["travel", "trip", "flight", "hotel", "travelling", "traveling"],
     "food": ["meal", "meals", "food", "lunch", "dinner"],
+    # Added in lesson 07 to fix eval question dev-37 ("a beer with dinner"
+    # never matched "Alcohol is not reimbursed"). It didn't fix it: see the
+    # lesson for why.
+    "alcohol": ["alcohol", "beer", "wine", "drinks", "cocktail"],
     "learning": ["learning", "training", "course", "conference", "education"],
     "parent": ["parental", "maternity", "paternity", "baby", "adoption"],
     "sick": ["sick", "ill", "illness", "medical"],

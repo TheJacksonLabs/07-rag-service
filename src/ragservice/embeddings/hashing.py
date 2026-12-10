@@ -74,10 +74,17 @@ def features(text: str) -> Counter:
     return out
 
 
+# Part of the embedder's name, so it's stored with every vector. Bump it
+# whenever a change (a new feature, a weight, a thesaurus entry) would change
+# vectors: stored vectors from the old version are then incomparable, and
+# ingest refuses to mix them into the same collection.
+VERSION = 2
+
+
 class HashingEmbedder:
     def __init__(self, dim: int = 512):
         self.dim = dim
-        self.name = f"hashing-v1-{dim}"
+        self.name = f"hashing-v{VERSION}-{dim}"
 
     def embed(self, texts: list[str], kind: Kind = "document") -> np.ndarray:
         # This embedder is symmetric: questions and documents are embedded

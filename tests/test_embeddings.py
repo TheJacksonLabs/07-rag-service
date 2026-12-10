@@ -73,7 +73,7 @@ def test_cosine():
 
 def test_make_embedder():
     e = make_embedder(Settings(embedding_dim=256))
-    assert isinstance(e, HashingEmbedder) and e.dim == 256 and e.name == "hashing-v1-256"
+    assert isinstance(e, HashingEmbedder) and e.dim == 256 and e.name == "hashing-v2-256"
     with pytest.raises(ValueError):
         make_embedder(Settings(embedder="telepathy"))
 
