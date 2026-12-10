@@ -15,6 +15,9 @@ class Settings:
     llm_provider: str = "auto"
     llm_model: str = "claude-opus-5-5"
     llm_effort: str = "low"
+    # Embeddings: "hashing" (local, offline) or "voyage" (needs VOYAGE_API_KEY).
+    embedder: str = "hashing"
+    embedding_dim: int = 512
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -22,4 +25,5 @@ class Settings:
             llm_provider=os.environ.get("RAG_LLM_PROVIDER", "auto"),
             llm_model=os.environ.get("RAG_LLM_MODEL", "claude-opus-5-5"),
             llm_effort=os.environ.get("RAG_LLM_EFFORT", "low"),
+            embedder=os.environ.get("RAG_EMBEDDER", "hashing"),
         )

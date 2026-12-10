@@ -287,7 +287,7 @@ python -m ragservice.llm "What is the meal limit when travelling?"
 ```
 I don't know based on the provided documents.
 
-[fake: claude-opus-5-5] stop=end_turn input=227 output=12 tokens, cost=$0.001148
+[fake: claude-opus-5-5] stop=end_turn input=165 output=12 tokens, cost=$0.000900
 ```
 
 No sources, no answer. Now do retrieval by hand:
